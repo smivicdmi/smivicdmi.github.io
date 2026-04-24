@@ -55,11 +55,12 @@
         .game-option.selected-incorrect { background: #ffe2e2; border-color: #b13e3e; }
         .feedback-game { background: #f0f7ff; border-radius: 20px; padding: 1rem; margin: 1rem 0; border-left: 6px solid #2580c2; }
         .next-btn { background: #1a5781; color: white; border: none; border-radius: 60px; padding: 0.8rem 2rem; font-size: 1rem; font-weight: 700; cursor: pointer; margin: 0 auto; display: block; }
-        .restart-btn, .export-btn, .import-btn, .edit-btn, .template-btn, .reset-btn { background: #e2eaf3; color: #1e405e; border: none; border-radius: 40px; padding: 0.6rem 1.5rem; font-weight: 600; cursor: pointer; margin-top: 1rem; margin-right: 0.5rem; }
+        .restart-btn, .export-btn, .import-btn, .edit-btn, .template-btn, .reset-btn, .github-btn { background: #e2eaf3; color: #1e405e; border: none; border-radius: 40px; padding: 0.6rem 1.5rem; font-weight: 600; cursor: pointer; margin-top: 1rem; margin-right: 0.5rem; }
         .export-btn { background: #2c7a4d; color: white; }
         .import-btn { background: #2c6e7a; color: white; }
         .template-btn { background: #9b59b6; color: white; }
         .reset-btn { background: #e67e22; color: white; }
+        .github-btn { background: #24292e; color: white; }
         .edit-btn { background: #f0b27a; color: #5e2a0c; }
         .history-list { margin-top: 1rem; background: #f8fafc; border-radius: 20px; padding: 0.8rem; font-size: 0.8rem; max-height: 300px; overflow-y: auto; }
         .history-item { border-bottom: 1px solid #d1e2f0; padding: 0.5rem; display: flex; justify-content: space-between; }
@@ -85,15 +86,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="https://unpkg.com/@popperjs/core@2/dist/umd/popper.min.js"></script>
     <script src="https://unpkg.com/tippy.js@6/dist/tippy-bundle.umd.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script> -->
-    <script src="./jquery.min.js"></script>
-    <script src="./toastr.min.js"></script>
-    <script src="./xlsx.full.min.js"></script>
-    <script src="./store2.min.js"></script>
-    <script src="./chart.umd.min.js"></script>
-    <script src="./popper.min.js"></script>
-    <script src="./tippy-bundle.umd.js"></script>
-    <script src="./Sortable.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
     <script>
         toastr.options = { "closeButton": true, "progressBar": true, "positionClass": "toast-top-right", "timeOut": "4000" };
     </script>
@@ -102,8 +95,89 @@
 <div id="app"></div>
 
 <script>
+    // ======================== НАСТРОЙКИ GITHUB =========================
+    // 👇 ЗАМЕНИТЕ НА ВАШ ТОКЕН (Personal Access Token с правами repo)
+    const GITHUB_TOKEN = 'github_pat_ЗАМЕНИТЕ_НА_ВАШ_ТОКЕН';
+    const REPO_OWNER = 'smivicdmi';
+    const REPO_NAME = 'smivicdmi.github.io';
+    const DB_FILE = 'database.json';
+
+    async function loadCentralDB() {
+        const url = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/contents/${DB_FILE}`;
+        try {
+            const res = await fetch(url, {
+                headers: { Authorization: `Bearer ${GITHUB_TOKEN}` }
+            });
+            if (res.ok) {
+                const data = await res.json();
+                const centralData = JSON.parse(atob(data.content));
+                for (let [key, val] of Object.entries(centralData)) {
+                    store.set(key, val);
+                }
+                toastr.success('База данных загружена с GitHub');
+                return true;
+            } else if (res.status === 404) {
+                toastr.info('Файл database.json на GitHub не найден, будет создан при первом сохранении');
+                return false;
+            } else {
+                toastr.error(`Ошибка загрузки: ${res.status}`);
+                return false;
+            }
+        } catch (e) {
+            console.warn('Не удалось загрузить центральную БД', e);
+            return false;
+        }
+    }
+
+    async function saveCentralDB() {
+        const snapshot = {
+            users: store.get('users'),
+            defects: store.get('defects'),
+            control_params: store.get('control_params'),
+            questions: store.get('questions'),
+            attempts: store.get('attempts'),
+            answers: store.get('answers'),
+            defectsOrder: store.get('defectsOrder'),
+            paramsOrder: store.get('paramsOrder'),
+            questionsOrder: store.get('questionsOrder')
+        };
+        const content = btoa(JSON.stringify(snapshot, null, 2));
+        const url = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/contents/${DB_FILE}`;
+        
+        let sha = null;
+        try {
+            const getRes = await fetch(url, { headers: { Authorization: `Bearer ${GITHUB_TOKEN}` } });
+            if (getRes.ok) {
+                const data = await getRes.json();
+                sha = data.sha;
+            }
+        } catch(e) { /* файла нет */ }
+
+        const body = {
+            message: 'Update database from web app',
+            content: content,
+            sha: sha
+        };
+        const putRes = await fetch(url, {
+            method: 'PUT',
+            headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+        if (putRes.ok) {
+            toastr.success('База данных сохранена на GitHub');
+        } else {
+            const err = await putRes.json();
+            toastr.error(`Ошибка сохранения: ${err.message || 'проверьте токен'}`);
+            console.error(err);
+        }
+    }
+    // ====================================================================
+
     // ---------- ИНИЦИАЛИЗАЦИЯ БАЗЫ ДАННЫХ (localStorage) ----------
-    function initDB() {
+    async function initDB() {
+        // Пробуем загрузить с GitHub
+        await loadCentralDB();
+        
         let users = store.get('users');
         let defects = store.get('defects');
         let params = store.get('control_params');
@@ -144,6 +218,7 @@
             store.set('answers', []);
             store.set('db_initialized', true);
             console.log("База данных инициализирована (или пересоздана)");
+            // Сохраняем дефолтную БД на GitHub (если администратор захочет)
         } else {
             let updated = false;
             if (!users.find(u => u.name === "admin")) {
@@ -160,7 +235,11 @@
             }
         }
     }
-    initDB();
+    // Запускаем инициализацию (async)
+    (async () => {
+        await initDB();
+        renderApp();
+    })();
 
     let currentUser = null;
     let currentTab = 'defects';
@@ -219,7 +298,7 @@
     function getAnswers() { return store.get('answers') || []; }
     function saveAnswers(a) { store.set('answers', a); }
 
-    function resetDatabase() {
+    async function resetDatabase() {
         store.remove('users');
         store.remove('defects');
         store.remove('control_params');
@@ -230,7 +309,7 @@
         store.remove('defectsOrder');
         store.remove('paramsOrder');
         store.remove('questionsOrder');
-        initDB();
+        await initDB();
         if (currentUser) {
             const refreshed = getUsers().find(u => u.id === currentUser.id);
             if (refreshed) currentUser = refreshed;
@@ -272,9 +351,9 @@
         toastr.info("Скачан шаблон. Заполните его, не меняя заголовки колонок, и импортируйте.");
     }
 
-    function importFullDatabase(file) {
+    async function importFullDatabase(file) {
         const reader = new FileReader();
-        reader.onload = function(e) {
+        reader.onload = async function(e) {
             const data = new Uint8Array(e.target.result);
             let workbook;
             try {
@@ -578,6 +657,8 @@
                 <button class="import-btn" id="importDbBtn">📂 Импорт БД (Excel)</button>
                 <button class="template-btn" id="templateDbBtn">📥 Скачать шаблон БД</button>
                 <button class="reset-btn" id="resetDbBtn">🔄 Сбросить БД</button>
+                <button class="github-btn" id="loadGitHubBtn">⬇️ Загрузить с GitHub</button>
+                <button class="github-btn" id="saveGitHubBtn">⬆️ Сохранить на GitHub</button>
                 <button class="edit-btn" id="manageUsersBtn">👥 Управление сотрудниками</button>
                 <button class="edit-btn" id="editDefectsBtn">✏️ Управление дефектами</button>
                 <button class="edit-btn" id="editQuestionsDefectBtn">📝 Управление вопросами (дефекты)</button>
@@ -707,14 +788,6 @@
                     });
                     if (newOrder.length) {
                         store.set('defectsOrder', newOrder);
-                        // обновляем глобальный массив defects (не обязательно, но для порядка)
-                        const allDefects = getDefects();
-                        const reordered = [];
-                        newOrder.forEach(id => {
-                            const found = allDefects.find(d => d.id === id);
-                            if (found) reordered.push(found);
-                        });
-                        // сохраняем в store без изменения порядка (только порядок в отдельном ключе)
                         toastr.success('Порядок карточек дефектов сохранён');
                     }
                 }
@@ -732,7 +805,9 @@
                 input.click();
             });
             document.getElementById('templateDbBtn')?.addEventListener('click', downloadTemplate);
-            document.getElementById('resetDbBtn')?.addEventListener('click', resetDatabase);
+            document.getElementById('resetDbBtn')?.addEventListener('click', async () => { await resetDatabase(); });
+            document.getElementById('loadGitHubBtn')?.addEventListener('click', async () => { await loadCentralDB(); renderApp(); });
+            document.getElementById('saveGitHubBtn')?.addEventListener('click', async () => { await saveCentralDB(); });
             document.getElementById('manageUsersBtn')?.addEventListener('click', openUserManager);
             document.getElementById('editDefectsBtn')?.addEventListener('click', () => openDefectsEditor());
             document.getElementById('editQuestionsDefectBtn')?.addEventListener('click', () => openQuestionsEditor('defect'));
@@ -751,6 +826,8 @@
                 <button class="import-btn" id="importDbBtnCtrl">📂 Импорт БД (Excel)</button>
                 <button class="template-btn" id="templateDbBtnCtrl">📥 Скачать шаблон БД</button>
                 <button class="reset-btn" id="resetDbBtnCtrl">🔄 Сбросить БД</button>
+                <button class="github-btn" id="loadGitHubBtnCtrl">⬇️ Загрузить с GitHub</button>
+                <button class="github-btn" id="saveGitHubBtnCtrl">⬆️ Сохранить на GitHub</button>
                 <button class="edit-btn" id="manageUsersBtnCtrl">👥 Управление сотрудниками</button>
                 <button class="edit-btn" id="editParamsBtn">✏️ Управление параметрами</button>
                 <button class="edit-btn" id="editQuestionsControlBtn">📝 Управление вопросами (контроль)</button>
@@ -896,7 +973,9 @@
                 input.click();
             });
             document.getElementById('templateDbBtnCtrl')?.addEventListener('click', downloadTemplate);
-            document.getElementById('resetDbBtnCtrl')?.addEventListener('click', resetDatabase);
+            document.getElementById('resetDbBtnCtrl')?.addEventListener('click', async () => { await resetDatabase(); });
+            document.getElementById('loadGitHubBtnCtrl')?.addEventListener('click', async () => { await loadCentralDB(); renderApp(); });
+            document.getElementById('saveGitHubBtnCtrl')?.addEventListener('click', async () => { await saveCentralDB(); });
             document.getElementById('manageUsersBtnCtrl')?.addEventListener('click', openUserManager);
             document.getElementById('editParamsBtn')?.addEventListener('click', () => openParamsEditor());
             document.getElementById('editQuestionsControlBtn')?.addEventListener('click', () => openQuestionsEditor('control'));
@@ -1037,7 +1116,6 @@
                     render();
                 });
             });
-            // Инициализация Sortable для вопросов
             const container = document.getElementById('questionsSortableContainer');
             if (container && sortableQuestions) sortableQuestions.destroy();
             if (container) {
@@ -1052,7 +1130,6 @@
                         });
                         if (newOrder.length) {
                             store.set('questionsOrder', newOrder);
-                            // пересортировать глобальный массив вопросов
                             const allQ = getQuestions();
                             const ordered = [];
                             newOrder.forEach(id => {
@@ -1108,28 +1185,42 @@
                 <button class="import-btn" id="importDbBtnStats">📂 Импорт БД (Excel)</button>
                 <button class="template-btn" id="templateDbBtnStats">📥 Скачать шаблон БД</button>
                 <button class="reset-btn" id="resetDbBtnStats">🔄 Сбросить БД</button>
+                <button class="github-btn" id="loadGitHubBtnStats">⬇️ Загрузить с GitHub</button>
+                <button class="github-btn" id="saveGitHubBtnStats">⬆️ Сохранить на GitHub</button>
                 <button class="edit-btn" id="manageUsersBtnStats">👥 Управление сотрудниками</button>
             </div>`;
         }
         html += `<div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:1rem;">
                 <input type="date" id="dateFrom"> - <input type="date" id="dateTo">
-                <select id="deptFilter"><option value="">Все подразделения</option><option value="БДМ">БДМ</option><option value="ПРС">ПРС</option><option value="СК">СК</option><option value="Конвертинг">Конвертинг</option></select>
-                <select id="userFilter"><option value="">Все сотрудники</option></select>
+                <select id="deptFilter"><option value="">Все подразделения</option></select>
+                <select id="userFilter"><option value="">Все пользователи</option></select>
                 <button id="applyFilterBtn">Применить фильтр</button>
                 <button id="exportStatsBtn" class="export-btn">📎 Экспорт таблицы в Excel</button>
             </div>
             <canvas id="statsChart" width="400" height="200"></canvas>
             <div id="statsTable"></div>`;
         contentDiv.innerHTML = html;
+
+        // Динамическое заполнение подразделений
+        const deptSelect = document.getElementById('deptFilter');
+        const allUsers = getUsers();
+        const departments = [...new Set(allUsers.map(u => u.department).filter(Boolean))];
+        departments.forEach(d => {
+            const opt = document.createElement('option');
+            opt.value = d;
+            opt.textContent = d;
+            deptSelect.appendChild(opt);
+        });
+
         function loadStats() {
-            const users = getUsers().filter(u => u.role === 'employee');
+            const users = getUsers(); // больше не фильтруем по роли
             const attempts = getAllAttemptsWithUsers();
             const dateFrom = document.getElementById('dateFrom')?.value ? new Date(document.getElementById('dateFrom').value) : null;
             const dateTo = document.getElementById('dateTo')?.value ? new Date(document.getElementById('dateTo').value) : null;
             const dept = document.getElementById('deptFilter')?.value;
             const userName = document.getElementById('userFilter')?.value;
             let filtered = attempts.filter(a => {
-                const user = users.find(u=>u.id === a.user_id);
+                const user = users.find(u => u.id === a.user_id);
                 if (!user) return false;
                 if (dept && user.department !== dept) return false;
                 if (userName && user.name !== userName) return false;
@@ -1138,8 +1229,20 @@
                 if (dateTo && adate > dateTo) return false;
                 return true;
             });
-            let tableHtml = '<table border="1" cellpadding="5" style="width:100%; border-collapse:collapse;"><tr><th>Сотрудник</th><th>Тип</th><th>Результат</th><th>Дата</th></tr>';
-            filtered.forEach(a => { tableHtml += `<tr><td>${a.user_name}</td><td>${a.type}</td><td>${a.score}/${a.total} (${Math.round(a.score/a.total*100)}%)</td><td>${new Date(a.created_at).toLocaleString()}</td></tr>`; });
+            let tableHtml = '<table border="1" cellpadding="5" style="width:100%; border-collapse:collapse;"><tr><th>Сотрудник (роль)</th><th>Тип</th><th>Результат</th><th>Дата</th></tr>';
+            filtered.forEach(a => {
+                const user = users.find(u => u.id === a.user_id);
+                let roleDisplay = '';
+                if (user?.role === 'admin') roleDisplay = 'Руководитель';
+                else if (user?.role === 'expert') roleDisplay = 'Эксперт';
+                else roleDisplay = 'Сотрудник';
+                tableHtml += `<tr>
+                    <td>${a.user_name} (${roleDisplay})</td>
+                    <td>${a.type}</td>
+                    <td>${a.score}/${a.total} (${Math.round(a.score/a.total*100)}%)</td>
+                    <td>${new Date(a.created_at).toLocaleString()}</td>
+                </tr>`;
+            });
             tableHtml += '</table>';
             document.getElementById('statsTable').innerHTML = tableHtml;
             const grouped = {};
@@ -1151,9 +1254,9 @@
             resultsChart = new Chart(ctx, { type: 'line', data: { labels, datasets: [{ label: 'Средний % правильных ответов', data, borderColor: '#1b4e77', tension: 0.1 }] } });
         }
         function updateUserFilter() {
-            const users = getUsers().filter(u => u.role === 'employee');
-            let opts = '<option value="">Все сотрудники</option>';
-            users.forEach(u => opts += `<option value="${u.name}">${u.name}</option>`);
+            const users = getUsers();
+            let opts = '<option value="">Все пользователи</option>';
+            users.forEach(u => opts += `<option value="${u.name}">${u.name} (${u.role === 'admin' ? 'рук' : (u.role === 'expert' ? 'эксп' : 'сотр')})</option>`);
             document.getElementById('userFilter').innerHTML = opts;
         }
         updateUserFilter();
@@ -1175,7 +1278,9 @@
                 input.click();
             });
             document.getElementById('templateDbBtnStats')?.addEventListener('click', downloadTemplate);
-            document.getElementById('resetDbBtnStats')?.addEventListener('click', resetDatabase);
+            document.getElementById('resetDbBtnStats')?.addEventListener('click', async () => { await resetDatabase(); });
+            document.getElementById('loadGitHubBtnStats')?.addEventListener('click', async () => { await loadCentralDB(); renderApp(); });
+            document.getElementById('saveGitHubBtnStats')?.addEventListener('click', async () => { await saveCentralDB(); });
             document.getElementById('manageUsersBtnStats')?.addEventListener('click', openUserManager);
         }
         loadStats();
@@ -1189,8 +1294,6 @@
             <div style="margin-top: 1rem; font-size:0.8rem; color:#666;">👤 Сотрудник: любое ФИО / любой пароль (создаётся автоматически)<br>👨‍🔬 Эксперт: expert / 0000<br>👔 Руководитель: admin / 0000</div>
         </div></div>`;
     }
-
-    renderApp();
 </script>
 </body>
 </html>
